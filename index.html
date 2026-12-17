@@ -646,15 +646,17 @@ class YTMedia extends EventTarget {
     const YT = await loadYtApi();
     this.ended = false; this.playing = false;
     if (this.p) { this.p.cueVideoById(id); this._ready = false; this._waitDur(); return; }
-    this.p = new YT.Player('ytPlayer', { videoId: id, playerVars: { controls: 0, disablekb: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 0 },
+    this.p = new YT.Player('ytPlayer', { videoId: id, playerVars: { controls: 0, disablekb: 1, cc_load_policy: 0, cc_lang_pref: 'none', rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 0 },
       events: { onReady: () => this._waitDur(), onStateChange: e => this._state(e.data), onError: e => this.dispatchEvent(new CustomEvent('error', { detail: e.data })) } });
   }
   _waitDur() { const t = setInterval(() => { const d = this.p.getDuration && this.p.getDuration(); if (d > 0) { clearInterval(t); this._ready = true; this.dispatchEvent(new Event('loadedmetadata')); } }, 200); }
   _state(st) {
     const S_ = window.YT.PlayerState;
+    if (st === S_.PLAYING) this._noCC();
     if (st === S_.PLAYING && !this.playing) { this.playing = true; this.ended = false; this.dispatchEvent(new Event('play')); clearInterval(this._t); this._t = setInterval(() => this.dispatchEvent(new Event('timeupdate')), 200); }
     else if ((st === S_.PAUSED || st === S_.ENDED) && this.playing) { this.playing = false; clearInterval(this._t); this.ended = st === S_.ENDED; this.dispatchEvent(new Event('timeupdate')); this.dispatchEvent(new Event('pause')); }
   }
+  _noCC() { try { this.p.unloadModule('captions'); this.p.unloadModule('cc'); this.p.setOption('captions', 'track', {}); } catch (e) {} }
   get paused() { return !this.playing; }
   get duration() { return this.p && this._ready ? this.p.getDuration() : NaN; }
   get currentTime() { return this.p && this.p.getCurrentTime ? this.p.getCurrentTime() : 0; }
