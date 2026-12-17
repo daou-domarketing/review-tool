@@ -37,10 +37,12 @@ main{flex:1;display:flex;min-height:0}
 #stage{flex:1;min-height:0;position:relative;background:#000;border-radius:var(--r);display:flex;align-items:center;justify-content:center;overflow:hidden}
 #wrap{position:relative;line-height:0;display:none}#wrap.on{display:block}
 video{display:block;background:#000}
-#draw{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;display:none;touch-action:none}
+#yt{display:none;position:relative}#yt.on{display:block}#yt iframe{position:absolute;inset:0;width:100%;height:100%;border:0}#ytCover{position:absolute;inset:0;cursor:pointer}
+#draw{position:absolute;z-index:3;inset:0;width:100%;height:100%;cursor:crosshair;display:none;touch-action:none}
 #frameBadge{position:absolute;left:12px;top:12px;background:rgba(0,0,0,.65);padding:4px 10px;border-radius:6px;font-size:12px;color:#fff;display:none;line-height:1.5}
 #drawHint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(255,77,79,.9);color:#fff;padding:5px 12px;border-radius:20px;font-size:12px;display:none;line-height:1.5;pointer-events:none}
 #empty{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#a7b0bd;text-align:center;padding:20px}
+.ytrow{display:flex;gap:6px;width:min(520px,90%)}.ytrow input{flex:1;font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #2a2f39;background:#15181d;color:#fff;outline:none}.ytrow input:focus{border-color:var(--accent)}
 #empty .big{font-size:20px;color:#fff;font-weight:600}
 #empty.drag{background:rgba(51,102,230,.06);outline:2px dashed var(--accent);outline-offset:-14px}
 #recent{width:min(560px,90%);text-align:left}
@@ -116,6 +118,7 @@ video{display:block;background:#000}
 <body>
 <header>
   <div class="logo"><i></i>시사도구</div>
+  <button id="ytBtn" title="유튜브 링크로 열기">유튜브 링크</button>
   <label class="btn">영상 열기<input type="file" id="file" accept="video/*,.mkv,.mov,.mp4,.webm,.m4v" hidden></label>
   <div id="title"><b id="vname">영상을 열어 주세요</b><span id="vmeta"></span></div>
   <div id="saveState"><i></i><span>-</span></div>
@@ -128,9 +131,11 @@ video{display:block;background:#000}
       <div id="empty">
         <div style="font-size:44px;line-height:1">🎬</div><div class="big">영상을 여기에 끌어다 놓으세요</div><label class="btn primary" style="background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:9px 18px">영상 파일 고르기<input type="file" id="file2" accept="video/*,.mkv,.mov,.mp4,.webm,.m4v" hidden></label>
         <div>MP4 · MOV · WEBM (H.264 권장) · 몇 시간짜리여도 그대로 열립니다</div>
+        <div style="color:#6b7684">또는 유튜브 링크 (일부공개도 됨)</div>
+        <div class="ytrow"><input id="ytInput" placeholder="https://youtu.be/…  붙여넣고 Enter"><button id="ytGo">열기</button></div>
         <div id="recent"></div>
       </div>
-      <div id="wrap"><video id="v" preload="auto" playsinline></video><canvas id="draw"></canvas></div>
+      <div id="wrap"><video id="v" preload="auto" playsinline></video><div id="yt"><div id="ytPlayer"></div><div id="ytCover"></div></div><canvas id="draw"></canvas></div>
       <div id="frameBadge"></div>
       <div id="drawHint">화면 위에 끌어서 표시 · 다 그렸으면 메모 저장</div>
     </div>
@@ -229,7 +234,13 @@ const DB = (() => {
 
 // ================= 상태 =================
 const $ = id => document.getElementById(id);
-const v = $('v'), cv = $('draw'), ctx = cv.getContext('2d');
+const vid = $('v'), cv = $('draw'), ctx = cv.getContext('2d');
+let v = vid; // 지금 재생기: 파일이면 <video>, 유튜브면 YTMedia
+const mediaEl = () => v === vid ? vid : $('yt');
+const LS = new Map(); // 두 재생기 모두에 같은 이벤트를 단다
+function on(type, fn, opt) { vid.addEventListener(type, fn, opt); if (YT_M) YT_M.addEventListener(type, fn, opt); (LS.get(type) || LS.set(type, []).get(type)).push([fn, opt]); }
+function off(type, fn) { vid.removeEventListener(type, fn); if (YT_M) YT_M.removeEventListener(type, fn); }
+let YT_M = null;
 const COLORS = ['#ff4d4f', '#ffb020', '#3ccf7a', '#4da3ff', '#ffffff'];
 const CATS = ['자막', '컷·싱크', '화면', '소리', '자료·카드', '기타'];
 const S = { file: null, key: null, fps: 29.97, fpsSure: false, memos: [], shapes: [], tool: 'rect', color: COLORS[0], cat: null,
@@ -251,7 +262,7 @@ function safeName(s) { return s.replace(/[\\/:*?"<>|]/g, '_'); }
 // ================= 최근 시사 =================
 async function showRecent() {
   const list = (await DB.all('sessions')).sort((a, b) => b.updated - a.updated).slice(0, 8);
-  $('recent').innerHTML = list.length ? '<h4>최근 시사한 영상 — 같은 파일을 다시 열면 메모가 이어집니다</h4>' +
+  $('recent').innerHTML = list.length ? '<h4>최근 시사한 영상 — 같은 파일·같은 링크를 다시 열면 메모가 이어집니다</h4>' +
     list.map(s => `<div class="rc"><b>${esc(s.name)}</b><span>메모 ${s.count}개 · ${new Date(s.updated).toLocaleDateString('ko-KR')}</span></div>`).join('') : '';
 }
 
@@ -259,8 +270,11 @@ async function showRecent() {
 async function openFile(f) {
   if (S.open) closeEditor();
   S.file = f; S.key = f.name + '|' + f.size + '|' + f.lastModified;
-  v.src = URL.createObjectURL(f);
+  useFile(); v.src = URL.createObjectURL(f);
   $('vname').textContent = f.name; $('vmeta').textContent = (f.size / 1048576).toFixed(0) + 'MB · 불러오는 중…';
+  await loadSession();
+}
+async function loadSession() {
   $('empty').style.display = 'none'; $('wrap').classList.add('on');
   S.memos = (await DB.byKey(S.key)).sort((a, b) => a.t - b.t);
   const sess = await DB.get('sessions', S.key);
@@ -278,19 +292,20 @@ document.addEventListener('drop', e => {
   if (vid) openFile(vid); else if (js) importJson(js);
 });
 
-v.addEventListener('loadedmetadata', () => {
+on('loadedmetadata', () => {
   layout();
-  $('vmeta').textContent = `${v.videoWidth}×${v.videoHeight} · ${fmt(v.duration, false)} · ${(S.file.size / 1048576).toFixed(0)}MB`;
+  $('vmeta').textContent = S.yt ? `유튜브 · ${fmt(v.duration, false)} · ${S.yt}` : `${v.videoWidth}×${v.videoHeight} · ${fmt(v.duration, false)} · ${(S.file.size / 1048576).toFixed(0)}MB`;
   render(); detectFps();
 });
-v.addEventListener('error', () => {
+on('error', e => {
+  if (S.yt) { const c = e.detail; $('vmeta').textContent = '유튜브 재생 실패'; toast(c === 101 || c === 150 ? '이 영상은 다른 곳에 퍼가기가 꺼져 있습니다 → 유튜브 스튜디오 > 동영상 > 세부정보 > 고급 설정 > 「퍼가기 허용」을 켜 주세요' : c === 100 ? '영상을 찾을 수 없습니다 (비공개·삭제 또는 링크 오류)' : '유튜브 오류 ' + c, 8000); return; }
   $('vmeta').textContent = '이 브라우저가 재생할 수 없는 형식';
   toast('재생할 수 없는 영상입니다. H.264 MP4로 내보낸 파일을 써 주세요 (HEVC·ProRes·MKV 일부는 브라우저가 못 엶)', 6000);
 });
 
 // 프레임 속도 자동 측정 (requestVideoFrameCallback)
 function detectFps() {
-  if (S.fpsSure || !v.requestVideoFrameCallback) { showFps(); return; }
+  if (S.fpsSure || S.yt || !v.requestVideoFrameCallback) { showFps(); return; }
   const samples = []; let last = null; const wasMuted = v.muted, t0 = v.currentTime;
   const step = (now, md) => {
     if (last && md.mediaTime > last.mediaTime) samples.push((md.presentedFrames - last.presentedFrames) / (md.mediaTime - last.mediaTime));
@@ -316,12 +331,14 @@ function layout() {
   if (!v.videoWidth) return;
   const st = $('stage').getBoundingClientRect();
   const sc = Math.min(st.width / v.videoWidth, st.height / v.videoHeight);
-  v.style.width = Math.floor(v.videoWidth * sc) + 'px'; v.style.height = Math.floor(v.videoHeight * sc) + 'px';
+  const el = mediaEl(); el.style.width = Math.floor(v.videoWidth * sc) + 'px'; el.style.height = Math.floor(v.videoHeight * sc) + 'px';
   if (S.open) fitCanvas();
 }
 new ResizeObserver(layout).observe($('stage'));
 
 // ================= 재생 =================
+// 목록에서 메모로 이동해 멈춘 경우엔 새 메모 칸을 열지 않음 (다른 pause 리스너보다 먼저)
+on('pause', e => { if (S.skipAuto) { e.stopImmediatePropagation(); S.skipAuto = false; $('play').textContent = '▶'; updBadge(); } }, true);
 const play = () => { if (!S.file) return; if (S.open) closeEditor(true); v.play(); };
 const pause = () => v.pause();
 const toggle = () => v.paused ? play() : pause();
@@ -332,16 +349,16 @@ $('fprev').onclick = () => { pause(); seek(v.currentTime - 1 / S.fps); };
 $('fnext').onclick = () => { pause(); seek(v.currentTime + 1 / S.fps); };
 $('rate').onchange = e => v.playbackRate = +e.target.value;
 $('vol').oninput = e => v.volume = +e.target.value;
-v.addEventListener('play', () => { $('play').textContent = '❚❚'; $('frameBadge').style.display = 'none'; });
-v.addEventListener('pause', () => {
+on('play', () => { $('play').textContent = '❚❚'; $('frameBadge').style.display = 'none'; });
+on('pause', () => {
   $('play').textContent = '▶';
   if (S.detecting) return;
   updBadge();
   if (!v.ended && !S.open) openEditor();
 });
-v.addEventListener('timeupdate', tick);
-v.addEventListener('seeked', () => { tick(); updBadge(); if (S.open && !S.editing) (S.openT = v.currentTime), $('edT').textContent = '⏱ ' + fmt(v.currentTime) + '  ·  ' + frameOf(v.currentTime) + 'f'; });
-v.addEventListener('progress', () => { if (v.buffered.length && v.duration) $('buf').style.width = v.buffered.end(v.buffered.length - 1) / v.duration * 100 + '%'; });
+on('timeupdate', tick);
+on('seeked', () => { tick(); updBadge(); if (S.open && !S.editing) (S.openT = v.currentTime), $('edT').textContent = '⏱ ' + fmt(v.currentTime) + '  ·  ' + frameOf(v.currentTime) + 'f'; });
+on('progress', () => { if (v.buffered.length && v.duration) $('buf').style.width = v.buffered.end(v.buffered.length - 1) / v.duration * 100 + '%'; });
 function tick() {
   if (!v.duration) return;
   const p = v.currentTime / v.duration * 100;
@@ -381,7 +398,7 @@ function openEditor(m) {
 function closeEditor(silent) {
   S.open = false; S.editing = null; S.shapes = [];
   $('editor').classList.remove('show'); cv.style.display = 'none'; $('drawHint').style.display = 'none';
-  if (!silent) v.focus();
+  if (!silent && document.activeElement) document.activeElement.blur();
 }
 $('cancelMemo').onclick = () => closeEditor();
 $('saveMemo').onclick = () => saveMemo(true);
@@ -421,7 +438,7 @@ $('colors').querySelectorAll('i').forEach(el => el.onclick = () => { S.color = e
 const undo = () => { S.shapes.pop(); redraw(); };
 $('undoShape').onclick = undo;
 $('clearShape').onclick = () => { S.shapes = []; redraw(); };
-function fitCanvas() { const r = v.getBoundingClientRect(); cv.width = Math.round(r.width * devicePixelRatio); cv.height = Math.round(r.height * devicePixelRatio); redraw(); }
+function fitCanvas() { const r = mediaEl().getBoundingClientRect(); cv.width = Math.round(r.width * devicePixelRatio); cv.height = Math.round(r.height * devicePixelRatio); redraw(); }
 const pt = e => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
 cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); const p = pt(e); S.drawing = S.tool === 'pen' ? { type: 'pen', color: S.color, pts: [p] } : { type: S.tool, color: S.color, a: p, b: p }; });
 cv.addEventListener('pointermove', e => { if (!S.drawing) return; const p = pt(e); S.drawing.type === 'pen' ? S.drawing.pts.push(p) : S.drawing.b = p; redraw(S.drawing); });
@@ -464,7 +481,8 @@ async function snapshot() {
   const k = 1280 / Math.max(v.videoWidth, v.videoHeight, 1);
   const W = Math.round(v.videoWidth * Math.min(1, k)) || 1280, H = Math.round(v.videoHeight * Math.min(1, k)) || 720;
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  try { g.drawImage(v, 0, 0, W, H); } catch (e) {}
+  if (S.yt) { g.fillStyle = '#1b1f27'; g.fillRect(0, 0, W, H); g.fillStyle = '#8b93a1'; g.font = '28px sans-serif'; g.textAlign = 'center'; g.fillText('유튜브 화면은 캡처되지 않습니다 · ' + fmt(v.currentTime) + ' 화면 참고', W / 2, H / 2); g.textAlign = 'start'; }
+  else try { g.drawImage(v, 0, 0, W, H); } catch (e) {}
   paint(g, W, H, S.shapes);
   return new Promise(r => c.toBlob(r, 'image/jpeg', .85));
 }
@@ -497,15 +515,15 @@ async function itemClick(m, a) {
   if (a === 'done') { m.done = !m.done; await DB.put('memos', m); render(); return; }
   if (S.open) closeEditor(true);
   S.skipAuto = !v.paused; pause(); seek(m.t);
-  v.addEventListener('seeked', () => { if (a === 'edit') openEditor(m); else showMemoShapes(m); }, { once: true });
+  on('seeked', () => { if (a === 'edit') openEditor(m); else showMemoShapes(m); }, { once: true });
 }
 // 메모 눌렀을 때: 그 시각 화면 위에 표시를 잠깐 보여 줌
 function showMemoShapes(m) {
   if (!m.shapes || !m.shapes.length) return;
   cv.style.display = 'block'; fitCanvas(); ctx.clearRect(0, 0, cv.width, cv.height); paint(ctx, cv.width, cv.height, m.shapes);
   cv.style.pointerEvents = 'none';
-  const off = () => { if (!S.open) { cv.style.display = 'none'; } cv.style.pointerEvents = ''; v.removeEventListener('play', off); };
-  v.addEventListener('play', off);
+  const off = () => { if (!S.open) { cv.style.display = 'none'; } cv.style.pointerEvents = ''; off('play', off); };
+  on('play', off);
 }
 function jumpMemo(dir) {
   const t = v.currentTime, list = S.memos;
@@ -524,7 +542,7 @@ $('folderBtn').onclick = pickFolder;
 
 function buildMd(imgs) {
   const left = S.memos.filter(m => !m.done).length;
-  let s = `# 시사 메모 — ${S.file.name}\n\n| 항목 | 값 |\n|---|---|\n| 영상 | ${S.file.name} |\n| 해상도·길이 | ${v.videoWidth}×${v.videoHeight} · ${fmt(v.duration)} · ${S.fps}fps |\n| 내보낸 때 | ${new Date().toLocaleString('ko-KR')} |\n| 메모 | ${S.memos.length}개 (남은 것 ${left}) |\n\n`;
+  let s = `# 시사 메모 — ${S.file.name}\n\n| 항목 | 값 |\n|---|---|\n| 영상 | ${S.file.name}${S.yt ? ` (https://youtu.be/${S.yt})` : ''} |\n| 해상도·길이 | ${v.videoWidth}×${v.videoHeight} · ${fmt(v.duration)} · ${S.fps}fps |\n| 내보낸 때 | ${new Date().toLocaleString('ko-KR')} |\n| 메모 | ${S.memos.length}개 (남은 것 ${left}) |\n\n`;
   s += `> 시각은 영상 파일 기준(초·프레임). 표시 좌표는 화면 비율(가로·세로 %, 왼쪽 위가 0).\n\n`;
   S.memos.forEach((m, i) => {
     s += `## ${i + 1}. ${fmt(m.t)} · ${m.t.toFixed(2)}초 · ${frameOf(m.t)}f${m.cat ? ` · [${m.cat}]` : ''}${m.done ? ' · ✅해결' : ''}\n\n${m.text || '(글 없음 — 그림 표시 참고)'}\n\n`;
@@ -544,7 +562,7 @@ $('exportBtn').onclick = async () => {
   if (!S.file || !S.memos.length) { toast('내보낼 메모가 없습니다'); return; }
   const base = safeName(S.file.name.replace(/\.[^.]+$/, '')) + '_시사메모';
   const imgs = S.memos.map((m, i) => m.thumb ? `${String(i + 1).padStart(2, '0')}_${fmt(m.t).replace(/[:.]/g, '-')}.jpg` : '');
-  const json = JSON.stringify({ tool: '시사도구', version: 2, video: { name: S.file.name, size: S.file.size, width: v.videoWidth, height: v.videoHeight, duration: v.duration, fps: S.fps },
+  const json = JSON.stringify({ tool: '시사도구', version: 2, video: { name: S.file.name, youtube: S.yt || null, size: S.file.size, width: v.videoWidth, height: v.videoHeight, duration: v.duration, fps: S.fps },
     exported: new Date().toISOString(), memos: S.memos.map(({ thumb, key, ...r }, i) => ({ no: i + 1, ...r, timecode: fmt(r.t), frame: frameOf(r.t), image: imgs[i] || null })) }, null, 2);
   const md = buildMd(imgs);
 
@@ -602,8 +620,78 @@ $('helpBtn').onclick = () => $('help').classList.add('show');
 $('help').onclick = () => $('help').classList.remove('show');
 window.addEventListener('beforeunload', e => { if (S.open && $('memoText').value.trim()) { e.preventDefault(); e.returnValue = ''; } });
 
-// 목록에서 메모로 이동해 멈춘 경우엔 새 메모 칸을 열지 않음
-v.addEventListener('pause', e => { if (S.skipAuto) { e.stopImmediatePropagation(); S.skipAuto = false; $('play').textContent = '▶'; updBadge(); } }, true);
+
+
+
+// ================= 유튜브 =================
+function ytId(u) {
+  u = (u || '').trim();
+  if (/^[\w-]{11}$/.test(u)) return u;
+  const m = u.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+let ytApi = null;
+function loadYtApi() {
+  if (ytApi) return ytApi;
+  return ytApi = new Promise((res, rej) => {
+    window.onYouTubeIframeAPIReady = () => res(window.YT);
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = () => { ytApi = null; rej(new Error('유튜브에 연결할 수 없습니다')); };
+    document.head.appendChild(sc);
+  });
+}
+// <video>처럼 쓰는 유튜브 재생기 (currentTime·paused·duration·이벤트)
+class YTMedia extends EventTarget {
+  constructor() { super(); this.p = null; this.playing = false; this.ended = false; this._rate = 1; this.videoWidth = 1920; this.videoHeight = 1080; this.buffered = { length: 0 }; this._t = null; }
+  async load(id) {
+    const YT = await loadYtApi();
+    this.ended = false; this.playing = false;
+    if (this.p) { this.p.cueVideoById(id); this._ready = false; this._waitDur(); return; }
+    this.p = new YT.Player('ytPlayer', { videoId: id, playerVars: { controls: 0, disablekb: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 0 },
+      events: { onReady: () => this._waitDur(), onStateChange: e => this._state(e.data), onError: e => this.dispatchEvent(new CustomEvent('error', { detail: e.data })) } });
+  }
+  _waitDur() { const t = setInterval(() => { const d = this.p.getDuration && this.p.getDuration(); if (d > 0) { clearInterval(t); this._ready = true; this.dispatchEvent(new Event('loadedmetadata')); } }, 200); }
+  _state(st) {
+    const S_ = window.YT.PlayerState;
+    if (st === S_.PLAYING && !this.playing) { this.playing = true; this.ended = false; this.dispatchEvent(new Event('play')); clearInterval(this._t); this._t = setInterval(() => this.dispatchEvent(new Event('timeupdate')), 200); }
+    else if ((st === S_.PAUSED || st === S_.ENDED) && this.playing) { this.playing = false; clearInterval(this._t); this.ended = st === S_.ENDED; this.dispatchEvent(new Event('timeupdate')); this.dispatchEvent(new Event('pause')); }
+  }
+  get paused() { return !this.playing; }
+  get duration() { return this.p && this._ready ? this.p.getDuration() : NaN; }
+  get currentTime() { return this.p && this.p.getCurrentTime ? this.p.getCurrentTime() : 0; }
+  set currentTime(t) {
+    if (!this.p) return; this.p.seekTo(t, true); this._seekT = t;
+    clearTimeout(this._sk); const wait = () => { if (Math.abs(this.p.getCurrentTime() - t) < 0.3 || this._tries++ > 15) this.dispatchEvent(new Event('seeked')); else this._sk = setTimeout(wait, 100); };
+    this._tries = 0; this._sk = setTimeout(wait, 120);
+  }
+  get playbackRate() { return this._rate; } set playbackRate(r) { this._rate = r; this.p && this.p.setPlaybackRate(r); }
+  set volume(x) { this.p && this.p.setVolume(Math.round(x * 100)); }
+  play() { this.p && this.p.playVideo(); return Promise.resolve(); }
+  pause() { if (this.p) { this.p.pauseVideo(); } }
+}
+function useFile() {
+  if (v !== vid && YT_M) YT_M.pause();
+  v = vid; S.yt = null; $('yt').classList.remove('on'); vid.style.display = '';
+}
+async function openYoutube(url) {
+  const id = ytId(url);
+  if (!id) { toast('유튜브 링크를 알아보지 못했습니다'); return; }
+  if (S.open) closeEditor(true);
+  vid.pause(); vid.removeAttribute('src'); vid.load(); vid.style.display = 'none';
+  if (!YT_M) { YT_M = new YTMedia(); for (const [type, arr] of LS) for (const [fn, opt] of arr) YT_M.addEventListener(type, fn, opt); }
+  v = YT_M; S.yt = id; $('yt').classList.add('on');
+  S.file = { name: 'YouTube ' + id, size: 0 }; S.key = 'yt:' + id;
+  $('vname').textContent = 'YouTube · ' + id; $('vmeta').textContent = '불러오는 중…';
+  await loadSession();
+  try { await YT_M.load(id); } catch (e) { toast(e.message, 5000); return; }
+  S.fpsSure = S.fpsSure || false; showFps();
+  // 제목 가져오기 (oEmbed)
+  fetch('https://www.youtube.com/oembed?format=json&url=https://youtu.be/' + id).then(r => r.ok ? r.json() : null).then(j => { if (j && j.title) { S.file.name = j.title; $('vname').textContent = j.title; saveSession(); } }).catch(() => {});
+}
+$('ytCover').onclick = () => toggle();
+$('ytGo').onclick = () => openYoutube($('ytInput').value);
+$('ytInput').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') openYoutube(e.target.value); });
+$('ytBtn').onclick = () => { const u = prompt('유튜브 링크 (일부공개 링크도 됩니다)'); if (u) openYoutube(u); };
+document.addEventListener('paste', e => { if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return; const t = e.clipboardData.getData('text'); if (ytId(t) && /youtu/.test(t)) openYoutube(t); });
 
 // ================= 시작 =================
 (async () => {
