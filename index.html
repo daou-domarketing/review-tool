@@ -28,6 +28,7 @@ header{height:56px;box-shadow:0 1px 0 var(--line);display:flex;align-items:cente
 #title{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
 #title b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #title span{color:var(--sub);font-size:12px}
+.link{font-size:12px;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:20px}.link i{width:7px;height:7px;border-radius:50%}.link.ok{color:var(--ok);border-color:rgba(22,163,74,.3);background:rgba(22,163,74,.06)}.link.ok i{background:var(--ok)}.link.warn{color:var(--warn);border-color:rgba(232,137,12,.4);background:rgba(232,137,12,.08)}.link.warn i{background:var(--warn)}
 #saveState{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px}
 #saveState i{width:7px;height:7px;border-radius:50%;background:var(--sub)}
 #saveState.ok i{background:var(--ok)} #saveState.warn i{background:var(--warn)}
@@ -121,6 +122,7 @@ video{display:block;background:#000}
   <button id="ytBtn" title="유튜브 링크로 열기">유튜브 링크</button>
   <label class="btn">영상 열기<input type="file" id="file" accept="video/*,.mkv,.mov,.mp4,.webm,.m4v" hidden></label>
   <div id="title"><b id="vname">영상을 열어 주세요</b><span id="vmeta"></span></div>
+  <button id="linkBtn" class="link warn"><i></i>V:\시사메모 연결하기</button>
   <div id="saveState"><i></i><span>-</span></div>
   <button class="ghost icon" id="helpBtn" title="단축키">?</button>
 </header>
@@ -182,7 +184,7 @@ video{display:block;background:#000}
     </div>
     <div id="list"></div>
     <div id="foot">
-      <button class="primary" id="exportBtn" style="flex:1">내보내기 (Claude에게 줄 파일)</button>
+      <button class="primary" id="exportBtn" style="flex:1">지금 저장</button>
       <button id="folderBtn" title="내보낼 폴더 지정">폴더</button>
       <label class="btn" title="예전 내보낸 json 불러오기">불러오기<input type="file" id="importFile" accept=".json" hidden></label>
       <div class="hint" id="folderHint"></div>
@@ -454,6 +456,7 @@ async function saveMemo(resume) {
   S.memos.sort((a, b) => a.t - b.t);
   try { await DB.put('memos', m); await saveSession(); setSave('ok', '저장됨 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })); }
   catch (e) { setSave('warn', '저장 실패'); toast('브라우저 저장 실패: ' + e.message); }
+  autoExport();
   const wasEdit = !!S.editing;
   closeEditor(true); render();
   toast(wasEdit ? '고쳤습니다' : `${S.memos.indexOf(m) + 1}번 메모 저장`);
@@ -542,8 +545,8 @@ function render() {
 $('filter').onchange = render;
 async function itemClick(m, a) {
   if (!m) return;
-  if (a === 'del') { if (!confirm(`${S.memos.indexOf(m) + 1}번 메모를 지울까요?`)) return; S.memos = S.memos.filter(x => x !== m); await DB.del('memos', m.id); await saveSession(); render(); return; }
-  if (a === 'done') { m.done = !m.done; await DB.put('memos', m); render(); return; }
+  if (a === 'del') { if (!confirm(`${S.memos.indexOf(m) + 1}번 메모를 지울까요?`)) return; S.memos = S.memos.filter(x => x !== m); await DB.del('memos', m.id); await saveSession(); render(); autoExport(); return; }
+  if (a === 'done') { m.done = !m.done; await DB.put('memos', m); render(); autoExport(); return; }
   if (S.open) closeEditor(true);
   S.skipAuto = !v.paused; pause(); seek(m.t);
   on('seeked', () => { if (a === 'edit') openEditor(m); else showMemoShapes(m); }, { once: true });
@@ -565,10 +568,10 @@ $('prevMemo').onclick = () => jumpMemo(-1); $('nextMemo').onclick = () => jumpMe
 
 // ================= 내보내기 =================
 async function pickFolder() {
-  try { S.dirHandle = await showDirectoryPicker({ id: 'sisa', mode: 'readwrite' }); await DB.put('kv', S.dirHandle, 'dir'); showFolder(); return true; }
+  try { toast('V 드라이브의 「시사메모」 폴더를 골라 주세요', 4000); S.dirHandle = await showDirectoryPicker({ id: 'sisa', mode: 'readwrite' }); await DB.put('kv', S.dirHandle, 'dir'); showFolder(); showLink(); return true; }
   catch (e) { return false; }
 }
-function showFolder() { $('folderHint').textContent = S.dirHandle ? `내보낼 곳: 「${S.dirHandle.name}」 폴더 안에 영상 이름 폴더로 저장` : '처음 내보낼 때 저장할 폴더를 한 번 고릅니다 (다음부터는 기억)'; }
+function showFolder() { $('folderHint').textContent = S.dirHandle ? `내보낼 곳: 「${S.dirHandle.name}」 폴더 안에 영상 이름 폴더로 저장` : '위쪽 「V:\\시사메모 연결하기」를 한 번 누르면 메모가 자동 저장됩니다'; }
 $('folderBtn').onclick = pickFolder;
 
 function buildMd(imgs) {
@@ -589,8 +592,24 @@ function buildMd(imgs) {
   });
   return s;
 }
-$('exportBtn').onclick = async () => {
-  if (!S.file || !S.memos.length) { toast('내보낼 메모가 없습니다'); return; }
+// 자동 내보내기: 메모가 바뀔 때마다 고른 폴더(V:\시사메모)에 조용히 씀. 권한이 없으면 머리줄에 「켜기」 표시
+let autoT = null;
+function autoExport() { clearTimeout(autoT); autoT = setTimeout(() => doExport(true), 800); }
+async function folderReady(ask) {
+  if (!S.dirHandle) { if (!ask) return false; return await pickFolder(); }
+  let st = await S.dirHandle.queryPermission({ mode: 'readwrite' });
+  if (st !== 'granted' && ask) st = await S.dirHandle.requestPermission({ mode: 'readwrite' });
+  return st === 'granted';
+}
+async function showLink() {
+  const ok = S.dirHandle && (await S.dirHandle.queryPermission({ mode: 'readwrite' })) === 'granted';
+  const b = $('linkBtn');
+  b.className = ok ? 'link ok' : 'link warn';
+  b.innerHTML = ok ? `<i></i>자동 저장 → ${esc(S.dirHandle.name)}` : `<i></i>${S.dirHandle ? '자동 저장 다시 켜기' : 'V:\\시사메모 연결하기'}`;
+  b.title = ok ? '메모를 저장할 때마다 이 폴더에 md·그림이 자동으로 써집니다 (Claude가 여기서 읽음)' : '눌러서 저장 폴더를 허용해 주세요 (브라우저 보안상 한 번 필요)';
+}
+async function doExport(silent) {
+  if (!S.file || !S.memos.length) { if (!silent) toast('내보낼 메모가 없습니다'); return; }
   const base = safeName(S.file.name.replace(/\.[^.]+$/, '')) + '_시사메모';
   const imgs = S.memos.map((m, i) => m.thumb ? `${String(i + 1).padStart(2, '0')}_${fmt(m.t).replace(/[:.]/g, '-')}.jpg` : '');
   const json = JSON.stringify({ tool: '시사도구', version: 2, video: { name: S.file.name, youtube: S.yt || null, size: S.file.size, width: v.videoWidth, height: v.videoHeight, duration: v.duration, fps: S.fps },
@@ -599,23 +618,30 @@ $('exportBtn').onclick = async () => {
 
   if (window.showDirectoryPicker) {
     try {
-      if (!S.dirHandle && !(await pickFolder())) return;
-      if ((await S.dirHandle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await S.dirHandle.requestPermission({ mode: 'readwrite' })) !== 'granted') { if (!(await pickFolder())) return; }
+      if (!(await folderReady(!silent))) { showLink(); if (silent) return; if (!(await pickFolder())) return; }
       const dir = await S.dirHandle.getDirectoryHandle(base, { create: true });
       for await (const [name] of dir.entries()) if (/\.jpg$/i.test(name)) await dir.removeEntry(name); // 예전 그림 정리
       const w = async (n, b) => { const h = await dir.getFileHandle(n, { create: true }); const st = await h.createWritable(); await st.write(b); await st.close(); };
       await w(base + '.md', new Blob([md], { type: 'text/markdown' }));
       await w(base + '.json', new Blob([json], { type: 'application/json' }));
       for (let i = 0; i < S.memos.length; i++) if (S.memos[i].thumb) await w(imgs[i], S.memos[i].thumb);
-      toast(`내보냄 → ${S.dirHandle.name}\\${base}  (Claude에게 이 폴더라고만 말해 주세요)`, 5000);
+      // 맨 위에 「가장 최근」 표시 파일 — Claude가 어느 폴더를 읽을지 바로 앎
+      const lf = await S.dirHandle.getFileHandle('_가장최근.txt', { create: true }); const ls = await lf.createWritable();
+      await ls.write(`${base}\n${new Date().toLocaleString('ko-KR')}\n메모 ${S.memos.length}개 (남은 것 ${S.memos.filter(m => !m.done).length})\n${S.yt ? 'https://youtu.be/' + S.yt : S.file.name}\n`); await ls.close();
+      setSave('ok', '자동 저장 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+      if (!silent) toast(`저장됨 → ${S.dirHandle.name}\\${base}  (Claude에게 「시사메모 봐」라고만 하세요)`, 5000);
+      showLink();
       return;
-    } catch (e) { console.warn(e); toast('폴더 저장 실패 — 파일 내려받기로 대신합니다'); }
+    } catch (e) { console.warn(e); if (silent) { setSave('warn', '자동 저장 실패'); showLink(); return; } toast('폴더 저장 실패 — 파일 내려받기로 대신합니다'); }
   }
+  if (silent) return;
   const dl = (b, n) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); };
   dl(new Blob([md], { type: 'text/markdown' }), base + '.md');
   dl(new Blob([json], { type: 'application/json' }), base + '.json');
   S.memos.forEach((m, i) => m.thumb && setTimeout(() => dl(m.thumb, base + '_' + imgs[i]), 250 * (i + 1)));
-};
+}
+$('exportBtn').onclick = () => doExport(false);
+$('linkBtn').onclick = async () => { if (await folderReady(true)) { showLink(); doExport(true); } };
 $('importFile').onchange = e => e.target.files[0] && importJson(e.target.files[0]);
 async function importJson(f) {
   if (!S.file) { toast('먼저 영상을 열어 주세요'); return; }
@@ -735,7 +761,7 @@ on('pause', () => { if (S.key) saveSession(); });
 // ================= 시작 =================
 (async () => {
   try { S.dirHandle = await DB.get('kv', 'dir') || null; } catch (e) {}
-  showFolder(); render(); await showRecent();
+  showFolder(); showLink(); render(); await showRecent();
   try {
     const last = (await DB.all('sessions')).sort((a, b) => b.updated - a.updated)[0];
     if (last && Date.now() - last.updated < 7 * 864e5) {
