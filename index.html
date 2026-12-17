@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>시사도구</title>
+<style>
+:root{
+  --bg:#f4f6fa;--panel:#ffffff;--panel2:#f1f4f9;--line:#e3e8ef;--text:#191f28;--sub:#6b7684;
+  --accent:#3366e6;--accent2:#2952c8;--mark:#f04452;--warn:#e8890c;--ok:#16a34a;--r:14px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:"Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;font-size:14px;overflow:hidden}
+button,select,.btn{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;transition:.12s;white-space:nowrap}
+button:hover,.btn:hover{border-color:#c9d2de;background:#e9eef5}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.primary:hover{filter:brightness(1.1)}
+button.ghost{background:transparent;border-color:transparent;color:var(--sub)}
+button.ghost:hover{color:var(--text);background:var(--panel2)}
+button.icon{padding:7px 10px}
+button.on{background:rgba(255,77,79,.15);border-color:var(--mark);color:#ffb3b4}
+kbd{font-family:inherit;font-size:11px;background:#fff;border:1px solid #d5dce6;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--sub)}
+
+header{height:56px;box-shadow:0 1px 0 var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.logo{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;margin-right:6px}
+.logo i{width:10px;height:10px;border-radius:50%;background:var(--mark);box-shadow:0 0 10px var(--mark)}
+#title{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+#title b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#title span{color:var(--sub);font-size:12px}
+#saveState{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px}
+#saveState i{width:7px;height:7px;border-radius:50%;background:var(--sub)}
+#saveState.ok i{background:var(--ok)} #saveState.warn i{background:var(--warn)}
+
+main{flex:1;display:flex;min-height:0}
+#left{flex:1;display:flex;flex-direction:column;min-width:0;padding:14px;gap:10px}
+#stage{flex:1;min-height:0;position:relative;background:#000;border-radius:var(--r);display:flex;align-items:center;justify-content:center;overflow:hidden}
+#wrap{position:relative;line-height:0}
+video{display:block;background:#000}
+#draw{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;display:none;touch-action:none}
+#frameBadge{position:absolute;left:12px;top:12px;background:rgba(0,0,0,.65);padding:4px 10px;border-radius:6px;font-size:12px;color:#fff;display:none;line-height:1.5}
+#drawHint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(255,77,79,.9);color:#fff;padding:5px 12px;border-radius:20px;font-size:12px;display:none;line-height:1.5;pointer-events:none}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#a7b0bd;text-align:center;padding:20px}
+#empty .big{font-size:20px;color:#fff;font-weight:600}
+#empty.drag{background:rgba(51,102,230,.06);outline:2px dashed var(--accent);outline-offset:-14px}
+#recent{width:min(560px,90%);text-align:left}
+#recent h4{margin:8px 0;font-size:12px;color:#a7b0bd;font-weight:500}
+.rc{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid #2a2f39;border-radius:8px;margin-bottom:6px;background:#15181d;color:#dfe3ea}
+.rc b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc span{color:var(--sub);font-size:12px;white-space:nowrap}
+
+#bar{background:var(--panel);border:1px solid var(--line);box-shadow:0 1px 2px rgba(16,24,40,.04);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;flex:none}
+#track{position:relative;height:26px;cursor:pointer}
+#rail{position:absolute;left:0;right:0;top:11px;height:4px;background:#e3e8ef;border-radius:2px}
+#buf{position:absolute;left:0;top:11px;height:4px;background:#cfd7e2;border-radius:2px}
+#prog{position:absolute;left:0;top:11px;height:4px;background:var(--accent);border-radius:2px}
+#knob{position:absolute;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(51,102,230,.3),0 1px 3px rgba(0,0,0,.3)}
+#pins i{position:absolute;top:0;width:12px;height:12px;margin-left:-6px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--mark);border:2px solid var(--panel);cursor:pointer}
+#pins i.done{background:var(--ok)}
+#hover{position:absolute;top:-24px;transform:translateX(-50%);background:#191f28;color:#fff;padding:2px 7px;border-radius:4px;font-size:11px;display:none;pointer-events:none;white-space:nowrap}
+.row{display:flex;align-items:center;gap:8px}
+#tc{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;min-width:120px}
+#tc small{color:var(--sub);font-weight:400}
+#fps{color:var(--sub);font-size:12px}
+.sp{flex:1}
+#vol{width:80px;accent-color:var(--accent)}
+
+#right{width:400px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#editor{border-bottom:1px solid var(--line);padding:14px;display:none;flex-direction:column;gap:10px;background:linear-gradient(180deg,rgba(51,102,230,.06),transparent)}
+#editor.show{display:flex}
+#edTime{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--accent2)}
+#edTime .tag{font-size:11px;font-weight:500;color:var(--sub);background:var(--panel2);padding:2px 8px;border-radius:10px}
+#memoText{width:100%;min-height:84px;max-height:240px;background:#fafbfd;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical;outline:none;line-height:1.5}
+#memoText:focus{border-color:var(--accent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;padding:4px 10px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;color:var(--sub)}
+.chip.on{border-color:var(--accent);color:var(--accent);background:rgba(51,102,230,.1);font-weight:600}
+.tools{display:flex;gap:6px;align-items:center}
+.tools .lbl{font-size:12px;color:var(--sub);margin-right:2px}
+.colors{display:flex;gap:5px;margin-left:auto}
+.colors i{width:18px;height:18px;border-radius:50%;cursor:pointer;border:2px solid transparent}
+.colors i{box-shadow:0 0 0 1px #d5dce6}.colors i.on{border-color:var(--text)}
+
+#listHead{display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line)}
+#listHead b{font-weight:600}
+#listHead .n{color:var(--sub);font-size:12px}
+#filter{margin-left:auto;font-size:12px;padding:4px 8px}
+#list{flex:1;overflow:auto;padding:8px}
+.item{display:flex;gap:10px;padding:8px;border-radius:8px;cursor:pointer;border:1px solid transparent;position:relative}
+.item:hover{background:var(--panel2);border-color:var(--line)}
+.item.cur{border-color:var(--accent);background:rgba(51,102,230,.06)}
+.item.done{opacity:.5}
+.item .th{width:128px;flex:none;aspect-ratio:16/9;border-radius:6px;background:#000 center/contain no-repeat;position:relative}
+.item .num{position:absolute;left:4px;top:4px;background:var(--mark);color:#fff;font-size:11px;font-weight:700;border-radius:4px;padding:0 5px;line-height:17px}
+.item.done .num{background:var(--ok)}
+.item .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.item .t{font-size:12px;color:var(--accent2);font-weight:600;font-variant-numeric:tabular-nums}
+.item .t .cat{color:var(--warn);font-weight:500;margin-left:6px}
+.item .tx{font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-all;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.item .acts{display:none;position:absolute;right:6px;bottom:6px;gap:2px}
+.item:hover .acts{display:flex}
+.item .acts button{padding:2px 7px;font-size:11px}
+#emptyList{color:var(--sub);text-align:center;padding:30px 16px;line-height:1.8;font-size:13px}
+#foot{border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:6px;flex-wrap:wrap}
+#foot .hint{width:100%;font-size:11px;color:var(--sub);line-height:1.7}
+
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:#191f28;color:#fff;border:0;padding:10px 16px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none;z-index:9;max-width:80vw}
+#toast.show{opacity:1;transform:translateX(-50%)}
+#help{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:8}
+#help.show{display:flex}
+#help .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px 26px;width:460px;line-height:2}
+#help table{width:100%;border-collapse:collapse}
+#help td:first-child{width:140px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i>시사도구</div>
+  <label class="btn">영상 열기<input type="file" id="file" accept="video/*,.mkv,.mov,.mp4,.webm,.m4v" hidden></label>
+  <div id="title"><b id="vname">영상을 열어 주세요</b><span id="vmeta"></span></div>
+  <div id="saveState"><i></i><span>-</span></div>
+  <button class="ghost icon" id="helpBtn" title="단축키">?</button>
+</header>
+
+<main>
+  <section id="left">
+    <div id="stage">
+      <div id="empty">
+        <div class="big">영상을 여기에 끌어다 놓으세요</div>
+        <div>MP4 · MOV · WEBM (H.264 권장) · 몇 시간짜리여도 그대로 열립니다</div>
+        <div id="recent"></div>
+      </div>
+      <div id="wrap"><video id="v" preload="auto" playsinline></video><canvas id="draw"></canvas></div>
+      <div id="frameBadge"></div>
+      <div id="drawHint">화면 위에 끌어서 표시 · 다 그렸으면 메모 저장</div>
+    </div>
+    <div id="bar">
+      <div id="track"><div id="rail"></div><div id="buf"></div><div id="prog"></div><div id="pins"></div><div id="knob"></div><div id="hover"></div></div>
+      <div class="row">
+        <button class="icon" id="back5" title="5초 뒤로 (Shift+←)">⟲5</button>
+        <button class="icon primary" id="play" title="재생/멈춤 (Space)" style="min-width:46px">▶</button>
+        <button class="icon" id="fwd5" title="5초 앞으로 (Shift+→)">5⟳</button>
+        <button class="icon ghost" id="fprev" title="한 프레임 뒤 (,)">◁|</button>
+        <button class="icon ghost" id="fnext" title="한 프레임 앞 (.)">|▷</button>
+        <div id="tc">00:00.00 <small>/ 00:00</small></div>
+        <span id="fps"></span>
+        <div class="sp"></div>
+        <button class="ghost icon" id="prevMemo" title="이전 메모 ([)">◀ 메모</button>
+        <button class="ghost icon" id="nextMemo" title="다음 메모 (])">메모 ▶</button>
+        <select id="rate" title="속도"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        <span title="음량">🔊</span><input type="range" id="vol" min="0" max="1" step="0.05" value="1">
+      </div>
+    </div>
+  </section>
+
+  <aside id="right">
+    <div id="editor">
+      <div id="edTime"><span id="edT"></span><span class="tag" id="edTag">새 메모</span></div>
+      <textarea id="memoText" placeholder="이상한 점을 적어 주세요&#10;Ctrl+Enter 저장 · Esc 닫고 이어 보기"></textarea>
+      <div class="chips" id="cats"></div>
+      <div class="tools">
+        <span class="lbl">표시</span>
+        <button class="icon on" data-tool="rect" title="네모 (R)">▭</button>
+        <button class="icon" data-tool="arrow" title="화살표 (A)">➜</button>
+        <button class="icon" data-tool="pen" title="펜 (P)">✎</button>
+        <button class="icon ghost" id="undoShape" title="되돌리기 (Ctrl+Z)">↶</button>
+        <button class="icon ghost" id="clearShape" title="모두 지우기">⌫</button>
+        <div class="colors" id="colors"></div>
+      </div>
+      <div class="tools">
+        <button class="primary" id="saveMemo" style="flex:1">저장하고 이어 보기 <kbd style="background:rgba(255,255,255,.2);border-color:transparent;color:#fff">Ctrl+Enter</kbd></button>
+        <button id="cancelMemo">닫기</button>
+      </div>
+    </div>
+    <div id="listHead"><b>메모</b><span class="n" id="cnt">0</span>
+      <select id="filter"><option value="all">전체</option><option value="open">남은 것</option><option value="done">해결</option></select>
+    </div>
+    <div id="list"></div>
+    <div id="foot">
+      <button class="primary" id="exportBtn" style="flex:1">내보내기 (Claude에게 줄 파일)</button>
+      <button id="folderBtn" title="내보낼 폴더 지정">폴더</button>
+      <label class="btn" title="예전 내보낸 json 불러오기">불러오기<input type="file" id="importFile" accept=".json" hidden></label>
+      <div class="hint" id="folderHint"></div>
+    </div>
+  </aside>
+</main>
+
+<div id="help"><div class="box">
+  <b style="font-size:16px">단축키</b>
+  <table>
+    <tr><td><kbd>Space</kbd> / <kbd>K</kbd></td><td>재생 · 멈춤 (멈추면 메모 칸)</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1초 이동 (Shift = 5초)</td></tr>
+    <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>한 프레임 이동</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>이전 · 다음 메모로</td></tr>
+    <tr><td><kbd>M</kbd></td><td>재생 중 바로 메모 (멈추고 열기)</td></tr>
+    <tr><td><kbd>R</kbd> <kbd>A</kbd> <kbd>P</kbd></td><td>네모 · 화살표 · 펜</td></tr>
+    <tr><td><kbd>Ctrl+Enter</kbd></td><td>메모 저장하고 이어 재생</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>메모 닫기</td></tr>
+    <tr><td><kbd>J</kbd> <kbd>L</kbd></td><td>5초 뒤 · 앞</td></tr>
+  </table>
+  <div style="color:var(--sub);font-size:12px;margin-top:8px">메모는 이 PC 브라우저에 자동 저장됩니다. 같은 영상 파일을 다시 열면 메모가 그대로 나옵니다.</div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+// ================= 저장소(IndexedDB) =================
+const DB = (() => {
+  let db;
+  const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
+    const r = indexedDB.open('sisa-tool', 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore('sessions', { keyPath: 'key' });
+      const m = d.createObjectStore('memos', { keyPath: 'id' }); m.createIndex('key', 'key');
+      d.createObjectStore('kv');
+    };
+    r.onsuccess = () => res(db = r.result); r.onerror = () => rej(r.error);
+  });
+  const tx = async (store, mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction(store, mode); const s = t.objectStore(store); const out = fn(s); t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out); t.onerror = () => rej(t.error); }); };
+  return {
+    put: (s, v, k) => tx(s, 'readwrite', st => st.put(v, k)),
+    get: (s, k) => tx(s, 'readonly', st => st.get(k)),
+    del: (s, k) => tx(s, 'readwrite', st => st.delete(k)),
+    all: (s) => tx(s, 'readonly', st => st.getAll()),
+    byKey: (k) => tx('memos', 'readonly', st => st.index('key').getAll(k)),
+  };
+})();
+
+// ================= 상태 =================
+const $ = id => document.getElementById(id);
+const v = $('v'), cv = $('draw'), ctx = cv.getContext('2d');
+const COLORS = ['#ff4d4f', '#ffb020', '#3ccf7a', '#4da3ff', '#ffffff'];
+const CATS = ['자막', '컷·싱크', '화면', '소리', '자료·카드', '기타'];
+const S = { file: null, key: null, fps: 29.97, fpsSure: false, memos: [], shapes: [], tool: 'rect', color: COLORS[0], cat: null,
+  drawing: null, editing: null, open: false, curId: null, dirHandle: null };
+
+// ================= 유틸 =================
+function fmt(t, frac = true) {
+  if (!isFinite(t)) t = 0;
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  const ss = frac ? s.toFixed(2).padStart(5, '0') : String(Math.floor(s)).padStart(2, '0');
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + ss;
+}
+const frameOf = t => Math.round(t * S.fps);
+function toast(msg, ms = 2200) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+function setSave(state, text) { const s = $('saveState'); s.className = state; s.querySelector('span').textContent = text; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function safeName(s) { return s.replace(/[\\/:*?"<>|]/g, '_'); }
+
+// ================= 최근 시사 =================
+async function showRecent() {
+  const list = (await DB.all('sessions')).sort((a, b) => b.updated - a.updated).slice(0, 8);
+  $('recent').innerHTML = list.length ? '<h4>최근 시사한 영상 — 같은 파일을 다시 열면 메모가 이어집니다</h4>' +
+    list.map(s => `<div class="rc"><b>${esc(s.name)}</b><span>메모 ${s.count}개 · ${new Date(s.updated).toLocaleDateString('ko-KR')}</span></div>`).join('') : '';
+}
+
+// ================= 영상 열기 =================
+async function openFile(f) {
+  if (S.open) closeEditor();
+  S.file = f; S.key = f.name + '|' + f.size + '|' + f.lastModified;
+  v.src = URL.createObjectURL(f);
+  $('vname').textContent = f.name; $('vmeta').textContent = (f.size / 1048576).toFixed(0) + 'MB · 불러오는 중…';
+  $('empty').style.display = 'none';
+  S.memos = (await DB.byKey(S.key)).sort((a, b) => a.t - b.t);
+  const sess = await DB.get('sessions', S.key);
+  S.fps = sess && sess.fps || 29.97; S.fpsSure = !!(sess && sess.fps);
+  render(); setSave('ok', S.memos.length ? `메모 ${S.memos.length}개 불러옴` : '자동 저장 켜짐');
+}
+$('file').onchange = e => e.target.files[0] && openFile(e.target.files[0]);
+['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $('empty').classList.add('drag'); }));
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('empty').classList.remove('drag'); });
+document.addEventListener('drop', e => {
+  e.preventDefault(); $('empty').classList.remove('drag');
+  const fs = [...e.dataTransfer.files];
+  const vid = fs.find(f => f.type.startsWith('video') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
+  const js = fs.find(f => /\.json$/i.test(f.name));
+  if (vid) openFile(vid); else if (js) importJson(js);
+});
+
+v.addEventListener('loadedmetadata', () => {
+  layout();
+  $('vmeta').textContent = `${v.videoWidth}×${v.videoHeight} · ${fmt(v.duration, false)} · ${(S.file.size / 1048576).toFixed(0)}MB`;
+  render(); detectFps();
+});
+v.addEventListener('error', () => {
+  $('vmeta').textContent = '이 브라우저가 재생할 수 없는 형식';
+  toast('재생할 수 없는 영상입니다. H.264 MP4로 내보낸 파일을 써 주세요 (HEVC·ProRes·MKV 일부는 브라우저가 못 엶)', 6000);
+});
+
+// 프레임 속도 자동 측정 (requestVideoFrameCallback)
+function detectFps() {
+  if (S.fpsSure || !v.requestVideoFrameCallback) { showFps(); return; }
+  const samples = []; let last = null; const wasMuted = v.muted, t0 = v.currentTime;
+  const step = (now, md) => {
+    if (last && md.mediaTime > last.mediaTime) samples.push((md.presentedFrames - last.presentedFrames) / (md.mediaTime - last.mediaTime));
+    last = md;
+    if (samples.length < 20) v.requestVideoFrameCallback(step);
+    else {
+      v.pause(); v.muted = wasMuted; v.currentTime = t0;
+      samples.sort((a, b) => a - b); const med = samples[10];
+      const std = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+      S.fps = std.reduce((a, b) => Math.abs(b - med) < Math.abs(a - med) ? b : a);
+      S.fpsSure = true; showFps(); saveSession();
+    }
+  };
+  v.muted = true; v.requestVideoFrameCallback(step);
+  v.play().catch(() => { v.muted = wasMuted; showFps(); });
+  S.detecting = true; setTimeout(() => S.detecting = false, 3000);
+}
+function showFps() { $('fps').textContent = S.fps + 'fps' + (S.fpsSure ? '' : '?'); $('fps').title = '프레임 속도 (클릭해서 바꾸기)'; }
+$('fps').onclick = () => { const x = prompt('프레임 속도', S.fps); if (x && +x > 0) { S.fps = +x; S.fpsSure = true; showFps(); saveSession(); render(); } };
+
+// 영상 크기 — 가로·세로 어떤 비율이든 화면에 맞춤
+function layout() {
+  if (!v.videoWidth) return;
+  const st = $('stage').getBoundingClientRect();
+  const sc = Math.min(st.width / v.videoWidth, st.height / v.videoHeight);
+  v.style.width = Math.floor(v.videoWidth * sc) + 'px'; v.style.height = Math.floor(v.videoHeight * sc) + 'px';
+  if (S.open) fitCanvas();
+}
+new ResizeObserver(layout).observe($('stage'));
+
+// ================= 재생 =================
+const play = () => { if (!S.file) return; if (S.open) closeEditor(true); v.play(); };
+const pause = () => v.pause();
+const toggle = () => v.paused ? play() : pause();
+function seek(t) { if (!v.duration) return; v.currentTime = Math.max(0, Math.min(v.duration, t)); }
+$('play').onclick = toggle;
+$('back5').onclick = () => seek(v.currentTime - 5); $('fwd5').onclick = () => seek(v.currentTime + 5);
+$('fprev').onclick = () => { pause(); seek(v.currentTime - 1 / S.fps); };
+$('fnext').onclick = () => { pause(); seek(v.currentTime + 1 / S.fps); };
+$('rate').onchange = e => v.playbackRate = +e.target.value;
+$('vol').oninput = e => v.volume = +e.target.value;
+v.addEventListener('play', () => { $('play').textContent = '❚❚'; $('frameBadge').style.display = 'none'; });
+v.addEventListener('pause', () => {
+  $('play').textContent = '▶';
+  if (S.detecting) return;
+  updBadge();
+  if (!v.ended && !S.open) openEditor();
+});
+v.addEventListener('timeupdate', tick);
+v.addEventListener('seeked', () => { tick(); updBadge(); if (S.open && !S.editing) (S.openT = v.currentTime), $('edT').textContent = '⏱ ' + fmt(v.currentTime) + '  ·  ' + frameOf(v.currentTime) + 'f'; });
+v.addEventListener('progress', () => { if (v.buffered.length && v.duration) $('buf').style.width = v.buffered.end(v.buffered.length - 1) / v.duration * 100 + '%'; });
+function tick() {
+  if (!v.duration) return;
+  const p = v.currentTime / v.duration * 100;
+  $('prog').style.width = p + '%'; $('knob').style.left = p + '%';
+  $('tc').innerHTML = fmt(v.currentTime) + ` <small>/ ${fmt(v.duration, false)}</small>`;
+  // 지금 위치에 가까운 메모 강조
+  const near = S.memos.find(m => Math.abs(m.t - v.currentTime) < 0.5);
+  const id = near ? near.id : null;
+  if (id !== S.curId) { S.curId = id; document.querySelectorAll('.item').forEach(el => el.classList.toggle('cur', +el.dataset.id === id)); }
+}
+function updBadge() { if (!v.paused || !S.file) return; const b = $('frameBadge'); b.textContent = fmt(v.currentTime) + '  ·  ' + frameOf(v.currentTime) + 'f'; b.style.display = 'block'; }
+
+// 진행 막대 (끌기·미리보기 시각)
+(() => {
+  const tr = $('track'), hv = $('hover'); let drag = false;
+  const at = e => { const r = tr.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  tr.addEventListener('pointerdown', e => { if (e.target.tagName === 'I') return; drag = true; tr.setPointerCapture(e.pointerId); seek(at(e) * v.duration); });
+  tr.addEventListener('pointermove', e => { const x = at(e); hv.style.display = v.duration ? 'block' : 'none'; hv.style.left = x * 100 + '%'; hv.textContent = fmt(x * v.duration); if (drag) seek(x * v.duration); });
+  tr.addEventListener('pointerup', () => drag = false);
+  tr.addEventListener('pointerleave', () => hv.style.display = 'none');
+})();
+
+// ================= 메모 편집 =================
+function openEditor(m) {
+  S.open = true; S.editing = m || null;
+  S.shapes = m ? JSON.parse(JSON.stringify(m.shapes || [])) : [];
+  S.cat = m ? m.cat || null : null;
+  $('memoText').value = m ? m.text : '';
+  const t = m ? m.t : v.currentTime; S.openT = t;
+  $('edT').textContent = '⏱ ' + fmt(t) + '  ·  ' + frameOf(t) + 'f';
+  $('edTag').textContent = m ? `${S.memos.indexOf(m) + 1}번 고치는 중` : '새 메모';
+  renderCats();
+  $('editor').classList.add('show'); cv.style.display = 'block'; $('drawHint').style.display = 'block';
+  fitCanvas();
+  setTimeout(() => $('memoText').focus(), 0);
+}
+function closeEditor(silent) {
+  S.open = false; S.editing = null; S.shapes = [];
+  $('editor').classList.remove('show'); cv.style.display = 'none'; $('drawHint').style.display = 'none';
+  if (!silent) v.focus();
+}
+$('cancelMemo').onclick = () => closeEditor();
+$('saveMemo').onclick = () => saveMemo(true);
+$('memoText').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveMemo(true); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeEditor(); }
+  else if (e.key === 'z' && e.ctrlKey && !$('memoText').value) { e.preventDefault(); undo(); }
+  e.stopPropagation();
+});
+function renderCats() {
+  $('cats').innerHTML = CATS.map(c => `<span class="chip ${S.cat === c ? 'on' : ''}" data-c="${c}">${c}</span>`).join('');
+  $('cats').querySelectorAll('.chip').forEach(ch => ch.onclick = () => { S.cat = S.cat === ch.dataset.c ? null : ch.dataset.c; renderCats(); });
+}
+
+async function saveMemo(resume) {
+  const text = $('memoText').value.trim();
+  if (!text && !S.shapes.length) { closeEditor(); if (resume) play(); return; }
+  const thumb = await snapshot();
+  let m = S.editing;
+  if (m) Object.assign(m, { text, shapes: S.shapes, cat: S.cat, thumb, updated: Date.now() });
+  else { m = { id: Date.now(), key: S.key, t: +S.openT.toFixed(3), text, shapes: S.shapes, cat: S.cat, thumb, done: false, created: Date.now() }; S.memos.push(m); }
+  S.memos.sort((a, b) => a.t - b.t);
+  try { await DB.put('memos', m); await saveSession(); setSave('ok', '저장됨 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })); }
+  catch (e) { setSave('warn', '저장 실패'); toast('브라우저 저장 실패: ' + e.message); }
+  const wasEdit = !!S.editing;
+  closeEditor(true); render();
+  toast(wasEdit ? '고쳤습니다' : `${S.memos.indexOf(m) + 1}번 메모 저장`);
+  if (resume && !wasEdit) play();
+}
+async function saveSession() { if (!S.key) return; await DB.put('sessions', { key: S.key, name: S.file.name, size: S.file.size, duration: v.duration, fps: S.fpsSure ? S.fps : null, count: S.memos.length, updated: Date.now() }); }
+
+// ================= 그리기 (비율 좌표 0~1) =================
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+function setTool(t) { S.tool = t; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x.dataset.tool === t)); }
+$('colors').innerHTML = COLORS.map((c, i) => `<i style="background:${c}" data-c="${c}" class="${i ? '' : 'on'}"></i>`).join('');
+$('colors').querySelectorAll('i').forEach(el => el.onclick = () => { S.color = el.dataset.c; $('colors').querySelectorAll('i').forEach(x => x.classList.toggle('on', x === el)); });
+const undo = () => { S.shapes.pop(); redraw(); };
+$('undoShape').onclick = undo;
+$('clearShape').onclick = () => { S.shapes = []; redraw(); };
+function fitCanvas() { const r = v.getBoundingClientRect(); cv.width = Math.round(r.width * devicePixelRatio); cv.height = Math.round(r.height * devicePixelRatio); redraw(); }
+const pt = e => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); const p = pt(e); S.drawing = S.tool === 'pen' ? { type: 'pen', color: S.color, pts: [p] } : { type: S.tool, color: S.color, a: p, b: p }; });
+cv.addEventListener('pointermove', e => { if (!S.drawing) return; const p = pt(e); S.drawing.type === 'pen' ? S.drawing.pts.push(p) : S.drawing.b = p; redraw(S.drawing); });
+cv.addEventListener('pointerup', () => {
+  const d = S.drawing; S.drawing = null; if (!d) return;
+  const ok = d.type === 'pen' ? d.pts.length > 3 : Math.hypot(d.a[0] - d.b[0], d.a[1] - d.b[1]) > 0.008;
+  if (ok) { if (d.type === 'pen') d.pts = d.pts.filter((p, i) => i % 2 === 0 || i === d.pts.length - 1).map(p => p.map(n => +n.toFixed(4))); S.shapes.push(d); }
+  redraw(); $('memoText').focus();
+});
+function paint(c, W, H, list) {
+  const lw = Math.max(3, Math.min(W, H) / 160), fs = Math.max(13, Math.min(W, H) / 32);
+  c.lineCap = c.lineJoin = 'round'; let n = 0;
+  for (const s of list) {
+    const col = s.color || COLORS[0];
+    c.strokeStyle = c.fillStyle = col; c.lineWidth = lw;
+    c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = lw * 1.5;
+    c.beginPath();
+    if (s.type === 'rect') {
+      const x = Math.min(s.a[0], s.b[0]) * W, y = Math.min(s.a[1], s.b[1]) * H, w = Math.abs(s.a[0] - s.b[0]) * W, h = Math.abs(s.a[1] - s.b[1]) * H;
+      c.strokeRect(x, y, w, h); n++;
+      c.shadowBlur = 0;
+      const label = '확인 ' + n; c.font = `bold ${fs}px "Pretendard","Noto Sans KR",sans-serif`;
+      const tw = c.measureText(label).width + fs * .7, th = fs * 1.45;
+      const ly = y - th < 0 ? y + h : y - th, lx = Math.min(x - lw / 2, W - tw);
+      c.fillRect(lx, ly, tw, th); c.fillStyle = col === '#ffffff' || col === '#ffb020' ? '#000' : '#fff';
+      c.fillText(label, lx + fs * .35, ly + fs * 1.08);
+    } else if (s.type === 'arrow') {
+      const x1 = s.a[0] * W, y1 = s.a[1] * H, x2 = s.b[0] * W, y2 = s.b[1] * H, an = Math.atan2(y2 - y1, x2 - x1), hl = lw * 5;
+      c.moveTo(x1, y1); c.lineTo(x2 - Math.cos(an) * hl * .6, y2 - Math.sin(an) * hl * .6); c.stroke();
+      c.beginPath(); c.moveTo(x2, y2); c.lineTo(x2 - hl * Math.cos(an - .42), y2 - hl * Math.sin(an - .42)); c.lineTo(x2 - hl * Math.cos(an + .42), y2 - hl * Math.sin(an + .42)); c.closePath(); c.fill();
+    } else if (s.type === 'pen') {
+      s.pts.forEach((p, i) => i ? c.lineTo(p[0] * W, p[1] * H) : c.moveTo(p[0] * W, p[1] * H)); c.stroke();
+    }
+    c.shadowBlur = 0;
+  }
+}
+function redraw(extra) { ctx.clearRect(0, 0, cv.width, cv.height); paint(ctx, cv.width, cv.height, extra ? S.shapes.concat([extra]) : S.shapes); }
+// 메모 그림: 원본 해상도 비율 유지, 긴 변 1280px
+async function snapshot() {
+  const k = 1280 / Math.max(v.videoWidth, v.videoHeight, 1);
+  const W = Math.round(v.videoWidth * Math.min(1, k)) || 1280, H = Math.round(v.videoHeight * Math.min(1, k)) || 720;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  try { g.drawImage(v, 0, 0, W, H); } catch (e) {}
+  paint(g, W, H, S.shapes);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', .85));
+}
+
+// ================= 목록 =================
+const urlCache = new Map();
+function thumbUrl(m) { if (!m.thumb) return ''; let u = urlCache.get(m.id); if (!u || u.b !== m.thumb) { if (u) URL.revokeObjectURL(u.u); u = { b: m.thumb, u: URL.createObjectURL(m.thumb) }; urlCache.set(m.id, u); } return u.u; }
+function render() {
+  const f = $('filter').value, L = $('list');
+  const shown = S.memos.filter(m => f === 'all' || (f === 'done') === !!m.done);
+  const left = S.memos.filter(m => !m.done).length;
+  $('cnt').textContent = S.memos.length ? `${S.memos.length}개 · 남은 것 ${left}` : '0';
+  if (!S.file) L.innerHTML = '<div id="emptyList">영상을 열고 재생하다가<br>이상한 곳에서 <kbd>Space</kbd> 로 멈추면<br>메모 칸이 열립니다</div>';
+  else if (!shown.length) L.innerHTML = '<div id="emptyList">' + (S.memos.length ? '해당하는 메모 없음' : '아직 메모가 없습니다<br>멈추면 바로 적을 수 있어요') + '</div>';
+  else L.innerHTML = shown.map(m => {
+    const i = S.memos.indexOf(m) + 1;
+    return `<div class="item ${m.done ? 'done' : ''} ${m.id === S.curId ? 'cur' : ''}" data-id="${m.id}">
+      <div class="th" style="background-image:url('${thumbUrl(m)}')"><span class="num">${i}</span></div>
+      <div class="bd"><div class="t">${fmt(m.t)}${m.cat ? `<span class="cat">${esc(m.cat)}</span>` : ''}</div><div class="tx">${esc(m.text || '(글 없음 · 표시만)')}</div></div>
+      <div class="acts"><button data-a="done">${m.done ? '되살리기' : '해결'}</button><button data-a="edit">고치기</button><button data-a="del">삭제</button></div></div>`;
+  }).join('');
+  L.querySelectorAll('.item').forEach(el => el.onclick = e => itemClick(S.memos.find(m => m.id === +el.dataset.id), e.target.dataset.a));
+  $('pins').innerHTML = v.duration ? S.memos.map((m, i) => `<i class="${m.done ? 'done' : ''}" style="left:${m.t / v.duration * 100}%" title="${i + 1}. ${fmt(m.t)} ${esc(m.text.slice(0, 40))}" data-id="${m.id}"></i>`).join('') : '';
+  $('pins').querySelectorAll('i').forEach(el => el.onclick = e => { e.stopPropagation(); itemClick(S.memos.find(m => m.id === +el.dataset.id)); });
+}
+$('filter').onchange = render;
+async function itemClick(m, a) {
+  if (!m) return;
+  if (a === 'del') { if (!confirm(`${S.memos.indexOf(m) + 1}번 메모를 지울까요?`)) return; S.memos = S.memos.filter(x => x !== m); await DB.del('memos', m.id); await saveSession(); render(); return; }
+  if (a === 'done') { m.done = !m.done; await DB.put('memos', m); render(); return; }
+  if (S.open) closeEditor(true);
+  S.skipAuto = !v.paused; pause(); seek(m.t);
+  v.addEventListener('seeked', () => { if (a === 'edit') openEditor(m); else showMemoShapes(m); }, { once: true });
+}
+// 메모 눌렀을 때: 그 시각 화면 위에 표시를 잠깐 보여 줌
+function showMemoShapes(m) {
+  if (!m.shapes || !m.shapes.length) return;
+  cv.style.display = 'block'; fitCanvas(); ctx.clearRect(0, 0, cv.width, cv.height); paint(ctx, cv.width, cv.height, m.shapes);
+  cv.style.pointerEvents = 'none';
+  const off = () => { if (!S.open) { cv.style.display = 'none'; } cv.style.pointerEvents = ''; v.removeEventListener('play', off); };
+  v.addEventListener('play', off);
+}
+function jumpMemo(dir) {
+  const t = v.currentTime, list = S.memos;
+  const m = dir > 0 ? list.find(x => x.t > t + 0.05) : [...list].reverse().find(x => x.t < t - 0.05);
+  if (m) itemClick(m); else toast(dir > 0 ? '다음 메모 없음' : '이전 메모 없음', 1200);
+}
+$('prevMemo').onclick = () => jumpMemo(-1); $('nextMemo').onclick = () => jumpMemo(1);
+
+// ================= 내보내기 =================
+async function pickFolder() {
+  try { S.dirHandle = await showDirectoryPicker({ id: 'sisa', mode: 'readwrite' }); await DB.put('kv', S.dirHandle, 'dir'); showFolder(); return true; }
+  catch (e) { return false; }
+}
+function showFolder() { $('folderHint').textContent = S.dirHandle ? `내보낼 곳: 「${S.dirHandle.name}」 폴더 안에 영상 이름 폴더로 저장` : '처음 내보낼 때 저장할 폴더를 한 번 고릅니다 (다음부터는 기억)'; }
+$('folderBtn').onclick = pickFolder;
+
+function buildMd(imgs) {
+  const left = S.memos.filter(m => !m.done).length;
+  let s = `# 시사 메모 — ${S.file.name}\n\n| 항목 | 값 |\n|---|---|\n| 영상 | ${S.file.name} |\n| 해상도·길이 | ${v.videoWidth}×${v.videoHeight} · ${fmt(v.duration)} · ${S.fps}fps |\n| 내보낸 때 | ${new Date().toLocaleString('ko-KR')} |\n| 메모 | ${S.memos.length}개 (남은 것 ${left}) |\n\n`;
+  s += `> 시각은 영상 파일 기준(초·프레임). 표시 좌표는 화면 비율(가로·세로 %, 왼쪽 위가 0).\n\n`;
+  S.memos.forEach((m, i) => {
+    s += `## ${i + 1}. ${fmt(m.t)} · ${m.t.toFixed(2)}초 · ${frameOf(m.t)}f${m.cat ? ` · [${m.cat}]` : ''}${m.done ? ' · ✅해결' : ''}\n\n${m.text || '(글 없음 — 그림 표시 참고)'}\n\n`;
+    let n = 0;
+    (m.shapes || []).forEach(sh => {
+      const p = x => (x * 100).toFixed(1);
+      if (sh.type === 'rect') s += `- 확인 ${++n} (네모): 가로 ${p(Math.min(sh.a[0], sh.b[0]))}~${p(Math.max(sh.a[0], sh.b[0]))}%, 세로 ${p(Math.min(sh.a[1], sh.b[1]))}~${p(Math.max(sh.a[1], sh.b[1]))}%\n`;
+      else if (sh.type === 'arrow') s += `- 화살표: (${p(sh.a[0])}%, ${p(sh.a[1])}%) → 가리키는 곳 (${p(sh.b[0])}%, ${p(sh.b[1])}%)\n`;
+      else s += `- 펜 표시 (그림 참고)\n`;
+    });
+    if (m.shapes && m.shapes.length) s += '\n';
+    if (imgs[i]) s += `![${i + 1}](${imgs[i]})\n\n`;
+  });
+  return s;
+}
+$('exportBtn').onclick = async () => {
+  if (!S.file || !S.memos.length) { toast('내보낼 메모가 없습니다'); return; }
+  const base = safeName(S.file.name.replace(/\.[^.]+$/, '')) + '_시사메모';
+  const imgs = S.memos.map((m, i) => m.thumb ? `${String(i + 1).padStart(2, '0')}_${fmt(m.t).replace(/[:.]/g, '-')}.jpg` : '');
+  const json = JSON.stringify({ tool: '시사도구', version: 2, video: { name: S.file.name, size: S.file.size, width: v.videoWidth, height: v.videoHeight, duration: v.duration, fps: S.fps },
+    exported: new Date().toISOString(), memos: S.memos.map(({ thumb, key, ...r }, i) => ({ no: i + 1, ...r, timecode: fmt(r.t), frame: frameOf(r.t), image: imgs[i] || null })) }, null, 2);
+  const md = buildMd(imgs);
+
+  if (window.showDirectoryPicker) {
+    try {
+      if (!S.dirHandle && !(await pickFolder())) return;
+      if ((await S.dirHandle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await S.dirHandle.requestPermission({ mode: 'readwrite' })) !== 'granted') { if (!(await pickFolder())) return; }
+      const dir = await S.dirHandle.getDirectoryHandle(base, { create: true });
+      for await (const [name] of dir.entries()) if (/\.jpg$/i.test(name)) await dir.removeEntry(name); // 예전 그림 정리
+      const w = async (n, b) => { const h = await dir.getFileHandle(n, { create: true }); const st = await h.createWritable(); await st.write(b); await st.close(); };
+      await w(base + '.md', new Blob([md], { type: 'text/markdown' }));
+      await w(base + '.json', new Blob([json], { type: 'application/json' }));
+      for (let i = 0; i < S.memos.length; i++) if (S.memos[i].thumb) await w(imgs[i], S.memos[i].thumb);
+      toast(`내보냄 → ${S.dirHandle.name}\\${base}  (Claude에게 이 폴더라고만 말해 주세요)`, 5000);
+      return;
+    } catch (e) { console.warn(e); toast('폴더 저장 실패 — 파일 내려받기로 대신합니다'); }
+  }
+  const dl = (b, n) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); };
+  dl(new Blob([md], { type: 'text/markdown' }), base + '.md');
+  dl(new Blob([json], { type: 'application/json' }), base + '.json');
+  S.memos.forEach((m, i) => m.thumb && setTimeout(() => dl(m.thumb, base + '_' + imgs[i]), 250 * (i + 1)));
+};
+$('importFile').onchange = e => e.target.files[0] && importJson(e.target.files[0]);
+async function importJson(f) {
+  if (!S.file) { toast('먼저 영상을 열어 주세요'); return; }
+  const d = JSON.parse(await f.text());
+  if (!confirm(`「${d.video && d.video.name}」 메모 ${d.memos.length}개를 지금 영상에 더할까요?`)) return;
+  for (const m of d.memos) { const n = { id: Date.now() + Math.random(), key: S.key, t: m.t, text: m.text || '', shapes: m.shapes || [], cat: m.cat || null, done: !!m.done, thumb: null, created: Date.now() }; S.memos.push(n); await DB.put('memos', n); }
+  S.memos.sort((a, b) => a.t - b.t); await saveSession(); render(); toast('불러왔습니다');
+}
+
+// ================= 단축키 =================
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'SELECT') return;
+  if ($('help').classList.contains('show')) { $('help').classList.remove('show'); return; }
+  const k = e.key;
+  if (k === ' ' || k === 'k' || k === 'K') { e.preventDefault(); toggle(); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); seek(v.currentTime - (e.shiftKey ? 5 : 1)); }
+  else if (k === 'ArrowRight') { e.preventDefault(); seek(v.currentTime + (e.shiftKey ? 5 : 1)); }
+  else if (k === 'j' || k === 'J') seek(v.currentTime - 5);
+  else if (k === 'l' || k === 'L') seek(v.currentTime + 5);
+  else if (k === ',') { pause(); seek(v.currentTime - 1 / S.fps); }
+  else if (k === '.') { pause(); seek(v.currentTime + 1 / S.fps); }
+  else if (k === '[') jumpMemo(-1);
+  else if (k === ']') jumpMemo(1);
+  else if (k === 'm' || k === 'M') { if (!S.file) return; if (!v.paused) pause(); else if (!S.open) openEditor(); }
+  else if (k === 'r' || k === 'R') setTool('rect');
+  else if (k === 'a' || k === 'A') setTool('arrow');
+  else if (k === 'p' || k === 'P') setTool('pen');
+  else if (k === 'z' && e.ctrlKey && S.open) undo();
+  else if (k === 'Escape' && S.open) closeEditor();
+  else if (k === '?') $('help').classList.add('show');
+});
+$('helpBtn').onclick = () => $('help').classList.add('show');
+$('help').onclick = () => $('help').classList.remove('show');
+window.addEventListener('beforeunload', e => { if (S.open && $('memoText').value.trim()) { e.preventDefault(); e.returnValue = ''; } });
+
+// 목록에서 메모로 이동해 멈춘 경우엔 새 메모 칸을 열지 않음
+v.addEventListener('pause', e => { if (S.skipAuto) { e.stopImmediatePropagation(); S.skipAuto = false; $('play').textContent = '▶'; updBadge(); } }, true);
+
+// ================= 시작 =================
+(async () => {
+  try { S.dirHandle = await DB.get('kv', 'dir') || null; } catch (e) {}
+  showFolder(); render(); showRecent();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+})();
+</script>
+</body>
+</html>
