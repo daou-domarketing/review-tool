@@ -47,8 +47,8 @@ video{display:block;background:#000}
 #empty.drag{background:rgba(51,102,230,.06);outline:2px dashed var(--accent);outline-offset:-14px}
 #recent{width:min(560px,90%);text-align:left}
 #recent h4{margin:8px 0;font-size:12px;color:#a7b0bd;font-weight:500}
-.rc{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid #2a2f39;border-radius:8px;margin-bottom:6px;background:#15181d;color:#dfe3ea}
-.rc b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc{cursor:pointer;transition:.12s;display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid #2a2f39;border-radius:8px;margin-bottom:6px;background:#15181d;color:#dfe3ea}
+.rc:hover{border-color:var(--accent);background:#1a2233}.rc b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rc span{color:var(--sub);font-size:12px;white-space:nowrap}
 
 #bar{background:var(--panel);border:1px solid var(--line);box-shadow:0 1px 2px rgba(16,24,40,.04);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;flex:none}
@@ -263,16 +263,40 @@ function safeName(s) { return s.replace(/[\\/:*?"<>|]/g, '_'); }
 async function showRecent() {
   const list = (await DB.all('sessions')).sort((a, b) => b.updated - a.updated).slice(0, 8);
   $('recent').innerHTML = list.length ? '<h4>최근 시사한 영상 — 같은 파일·같은 링크를 다시 열면 메모가 이어집니다</h4>' +
-    list.map(s => `<div class="rc"><b>${esc(s.name)}</b><span>메모 ${s.count}개 · ${new Date(s.updated).toLocaleDateString('ko-KR')}</span></div>`).join('') : '';
+    list.map(s => `<div class="rc" data-k="${esc(s.key)}" title="눌러서 이어 보기"><b>${s.key.startsWith('yt:') ? '▶ ' : '🎞 '}${esc(s.name)}</b><span>메모 ${s.count}개 · ${new Date(s.updated).toLocaleDateString('ko-KR')}</span></div>`).join('') : '';
+  $('recent').querySelectorAll('.rc').forEach(el => el.onclick = () => reopen(el.dataset.k));
+}
+// 최근 시사 다시 열기: 유튜브는 바로, 파일은 저장해 둔 파일 손잡이로(없으면 파일 고르기)
+async function reopen(key) {
+  const sess = await DB.get('sessions', key);
+  if (!sess) return;
+  if (key.startsWith('yt:')) return openYoutube(key.slice(3));
+  if (sess.handle) {
+    try {
+      let perm = await sess.handle.queryPermission({ mode: 'read' });
+      if (perm !== 'granted') perm = await sess.handle.requestPermission({ mode: 'read' });
+      if (perm === 'granted') { const f = await sess.handle.getFile(); return openFile(f, sess.handle); }
+    } catch (e) { console.warn(e); }
+  }
+  toast(`「${sess.name}」 파일을 다시 골라 주세요 (같은 파일이면 메모가 이어집니다)`, 4000);
+  pickFile();
+}
+async function pickFile() {
+  if (window.showOpenFilePicker) {
+    try { const [h] = await showOpenFilePicker({ id: 'sisa-video', types: [{ description: '영상', accept: { 'video/*': ['.mp4', '.mov', '.m4v', '.webm', '.mkv'] } }] }); return openFile(await h.getFile(), h); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  $('file').click();
 }
 
 // ================= 영상 열기 =================
-async function openFile(f) {
+async function openFile(f, handle) {
   if (S.open) closeEditor();
-  S.file = f; S.key = f.name + '|' + f.size + '|' + f.lastModified;
+  S.file = f; S.key = f.name + '|' + f.size + '|' + f.lastModified; S.handle = handle || null;
   useFile(); v.src = URL.createObjectURL(f);
   $('vname').textContent = f.name; $('vmeta').textContent = (f.size / 1048576).toFixed(0) + 'MB · 불러오는 중…';
   await loadSession();
+  saveSession(); // 손잡이·최근 순서 바로 기록
 }
 async function loadSession() {
   $('empty').style.display = 'none'; $('wrap').classList.add('on');
@@ -282,14 +306,21 @@ async function loadSession() {
   render(); setSave('ok', S.memos.length ? `메모 ${S.memos.length}개 불러옴` : '자동 저장 켜짐');
 }
 $('file').onchange = $('file2').onchange = e => e.target.files[0] && openFile(e.target.files[0]);
+document.querySelectorAll('label.btn').forEach(l => { const inp = l.querySelector('#file,#file2'); if (inp && window.showOpenFilePicker) l.addEventListener('click', e => { e.preventDefault(); pickFile(); }); });
 ['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $('empty').classList.add('drag'); }));
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('empty').classList.remove('drag'); });
 document.addEventListener('drop', e => {
   e.preventDefault(); $('empty').classList.remove('drag');
-  const fs = [...e.dataTransfer.files];
-  const vid = fs.find(f => f.type.startsWith('video') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
+  const fs = [...e.dataTransfer.files], items = [...e.dataTransfer.items];
+  const isVid = f => f.type.startsWith('video') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name);
+  const vi = fs.findIndex(isVid);
   const js = fs.find(f => /\.json$/i.test(f.name));
-  if (vid) openFile(vid); else if (js) importJson(js);
+  if (vi >= 0) {
+    const it = items.filter(i => i.kind === 'file')[vi];
+    const hp = it && it.getAsFileSystemHandle ? it.getAsFileSystemHandle() : null;
+    const f = fs[vi];
+    if (hp) hp.then(h => openFile(f, h && h.kind === 'file' ? h : null), () => openFile(f)); else openFile(f);
+  } else if (js) importJson(js);
 });
 
 on('loadedmetadata', () => {
@@ -428,7 +459,7 @@ async function saveMemo(resume) {
   toast(wasEdit ? '고쳤습니다' : `${S.memos.indexOf(m) + 1}번 메모 저장`);
   if (resume && !wasEdit) play();
 }
-async function saveSession() { if (!S.key) return; await DB.put('sessions', { key: S.key, name: S.file.name, size: S.file.size, duration: v.duration, fps: S.fpsSure ? S.fps : null, count: S.memos.length, updated: Date.now() }); }
+async function saveSession() { if (!S.key) return; const old = await DB.get('sessions', S.key) || {}; await DB.put('sessions', { key: S.key, name: S.file.name, size: S.file.size, duration: v.duration || old.duration, fps: S.fpsSure ? S.fps : null, count: S.memos.length, updated: Date.now(), handle: S.handle || old.handle || null, lastT: v.currentTime || old.lastT || 0 }); }
 
 // ================= 그리기 (비율 좌표 0~1) =================
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
@@ -685,6 +716,7 @@ async function openYoutube(url) {
   $('vname').textContent = 'YouTube · ' + id; $('vmeta').textContent = '불러오는 중…';
   await loadSession();
   try { await YT_M.load(id); } catch (e) { toast(e.message, 5000); return; }
+  saveSession();
   S.fpsSure = S.fpsSure || false; showFps();
   // 제목 가져오기 (oEmbed)
   fetch('https://www.youtube.com/oembed?format=json&url=https://youtu.be/' + id).then(r => r.ok ? r.json() : null).then(j => { if (j && j.title) { S.file.name = j.title; $('vname').textContent = j.title; saveSession(); } }).catch(() => {});
@@ -695,10 +727,22 @@ $('ytInput').addEventListener('keydown', e => { e.stopPropagation(); if (e.key =
 $('ytBtn').onclick = () => { const u = prompt('유튜브 링크 (일부공개 링크도 됩니다)'); if (u) openYoutube(u); };
 document.addEventListener('paste', e => { if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return; const t = e.clipboardData.getData('text'); if (ytId(t) && /youtu/.test(t)) openYoutube(t); });
 
+// 이어 보기: 보던 위치로 (메모 칸은 열지 않음)
+function resumeAt(t) { if (!t) return; const go = () => { seek(t); toast('지난번 보던 ' + fmt(t) + '부터 이어 봅니다'); }; if (v.duration) go(); else on('loadedmetadata', go, { once: true }); }
+// 보던 위치를 가끔 기록
+setInterval(() => { if (S.key && !v.paused) saveSession(); }, 10000);
+on('pause', () => { if (S.key) saveSession(); });
 // ================= 시작 =================
 (async () => {
   try { S.dirHandle = await DB.get('kv', 'dir') || null; } catch (e) {}
-  showFolder(); render(); showRecent();
+  showFolder(); render(); await showRecent();
+  try {
+    const last = (await DB.all('sessions')).sort((a, b) => b.updated - a.updated)[0];
+    if (last && Date.now() - last.updated < 7 * 864e5) {
+      if (last.key.startsWith('yt:')) { await openYoutube(last.key.slice(3)); resumeAt(last.lastT); }
+      else if (last.handle && (await last.handle.queryPermission({ mode: 'read' })) === 'granted') { await openFile(await last.handle.getFile(), last.handle); resumeAt(last.lastT); }
+    }
+  } catch (e) { console.warn(e); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 })();
 </script>
