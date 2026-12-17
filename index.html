@@ -35,12 +35,12 @@ header{height:56px;box-shadow:0 1px 0 var(--line);display:flex;align-items:cente
 main{flex:1;display:flex;min-height:0}
 #left{flex:1;display:flex;flex-direction:column;min-width:0;padding:14px;gap:10px}
 #stage{flex:1;min-height:0;position:relative;background:#000;border-radius:var(--r);display:flex;align-items:center;justify-content:center;overflow:hidden}
-#wrap{position:relative;line-height:0}
+#wrap{position:relative;line-height:0;display:none}#wrap.on{display:block}
 video{display:block;background:#000}
 #draw{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;display:none;touch-action:none}
 #frameBadge{position:absolute;left:12px;top:12px;background:rgba(0,0,0,.65);padding:4px 10px;border-radius:6px;font-size:12px;color:#fff;display:none;line-height:1.5}
 #drawHint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(255,77,79,.9);color:#fff;padding:5px 12px;border-radius:20px;font-size:12px;display:none;line-height:1.5;pointer-events:none}
-#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#a7b0bd;text-align:center;padding:20px}
+#empty{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#a7b0bd;text-align:center;padding:20px}
 #empty .big{font-size:20px;color:#fff;font-weight:600}
 #empty.drag{background:rgba(51,102,230,.06);outline:2px dashed var(--accent);outline-offset:-14px}
 #recent{width:min(560px,90%);text-align:left}
@@ -126,7 +126,7 @@ video{display:block;background:#000}
   <section id="left">
     <div id="stage">
       <div id="empty">
-        <div class="big">영상을 여기에 끌어다 놓으세요</div>
+        <div style="font-size:44px;line-height:1">🎬</div><div class="big">영상을 여기에 끌어다 놓으세요</div><label class="btn primary" style="background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:9px 18px">영상 파일 고르기<input type="file" id="file2" accept="video/*,.mkv,.mov,.mp4,.webm,.m4v" hidden></label>
         <div>MP4 · MOV · WEBM (H.264 권장) · 몇 시간짜리여도 그대로 열립니다</div>
         <div id="recent"></div>
       </div>
@@ -261,13 +261,13 @@ async function openFile(f) {
   S.file = f; S.key = f.name + '|' + f.size + '|' + f.lastModified;
   v.src = URL.createObjectURL(f);
   $('vname').textContent = f.name; $('vmeta').textContent = (f.size / 1048576).toFixed(0) + 'MB · 불러오는 중…';
-  $('empty').style.display = 'none';
+  $('empty').style.display = 'none'; $('wrap').classList.add('on');
   S.memos = (await DB.byKey(S.key)).sort((a, b) => a.t - b.t);
   const sess = await DB.get('sessions', S.key);
   S.fps = sess && sess.fps || 29.97; S.fpsSure = !!(sess && sess.fps);
   render(); setSave('ok', S.memos.length ? `메모 ${S.memos.length}개 불러옴` : '자동 저장 켜짐');
 }
-$('file').onchange = e => e.target.files[0] && openFile(e.target.files[0]);
+$('file').onchange = $('file2').onchange = e => e.target.files[0] && openFile(e.target.files[0]);
 ['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $('empty').classList.add('drag'); }));
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('empty').classList.remove('drag'); });
 document.addEventListener('drop', e => {
